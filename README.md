@@ -1,103 +1,79 @@
-# Differential Gene Expression (DGE) Analysis with DESeq2: A Step-by-Step Workflow
-A reproducible pipeline for Differential Gene Expression analysis using DESeq2, complete with step-by-step documentation, example data, and ready-to-use scripts in R.
+# Differential Gene Expression Analysis with DESeq2
 
-## Purpose of This Repository
-This repository provides an accessible, reproducible, and well-documented pipeline for Differential Gene Expression (DGE) analysis.
-1. Installation and setup
-2. Data preparation and preprocessing
-3. Running differential expression analysis
-4. Exporting normalized counts and results
-5. Data transformation for visualization
-6. Combining results for interpretation
+A short, reproducible R workflow for differential gene expression analysis of bulk RNA-seq count data with DESeq2, with an example dataset and a single script.
 
-## Installation & Setup
-To install all the required R packages, execute the following commands in your R environment:
+For a larger worked example (DESeq2 with apeglm shrinkage, QC, xCell deconvolution and pathway enrichment on a breast cancer cohort), see [Bulk-RNA-Seq](https://github.com/bioinfosourabh/Bulk-RNA-Seq).
+
+## Contents
+
+```
+Data/counts.csv                                  raw gene-level counts (genes x samples)
+Data/sample_info.txt                             sample metadata (sample, condition)
+Scripts/Differential_gene_expression_analysis    R script for the full workflow
+```
+
+The example data are raw counts for 61,020 genes in 28 GEO samples (GSM7373348 to GSM7373375), labelled `Control` (n = 8) and `Sepsis` (n = 20) in `sample_info.txt`.
+
+## Requirements
+
+R with the Bioconductor packages `DESeq2` and `apeglm`. The script installs them with BiocManager if they are missing:
+
 ```r
 packages <- c("DESeq2", "apeglm")
 if (!all(packages %in% installed.packages())) {
     install.packages("BiocManager", dependencies = TRUE)
     BiocManager::install(packages)
 }
-
-library(DESeq2)
-library(apeglm)
 ```
 
-## 1. Data Preparation
-Prepare two essential input files:
-- counts.csv: Raw counts of gene expression (genes in rows, samples in columns).
-- sample_info.txt: Sample metadata including experimental conditions.
+## Input
 
-Load the data into R:
-```r
-count_data <- read.csv("counts.csv", header = TRUE, row.names = 1)
-sample_info <- read.table("sample_info.txt", header = TRUE, sep = '\t')
+- `counts.csv`: raw integer counts, genes in rows, samples in columns, gene IDs in the first column.
+- `sample_info.txt`: tab-separated, with a header and one row per sample in the same order as the count columns; must contain a `condition` column.
+
+## Usage
+
+The script reads `counts.csv` and `sample_info.txt` from the working directory and writes its outputs there. To run it on the example data:
+
+```sh
+cd Data
+Rscript ../Scripts/Differential_gene_expression_analysis
 ```
 
-## 2. Data Preprocessing
-Replace zeros with NA and remove genes with incomplete data:
-```r
-count_data[count_data == 0] <- NA
-filtered_counts <- count_data[complete.cases(count_data), ]
-```
+## Workflow
 
-## 3. Running DESeq2 Analysis
-Create a DESeq2 dataset object and perform the analysis:
+1. **Load data:** read the count matrix and sample metadata.
+2. **Pre-filter:** genes with a zero count in any sample are removed (zeros are set to `NA` and incomplete rows dropped), then genes with fewer than 10 total counts are removed. Note that the first filter is strict and removes genes that are unexpressed in only one sample.
+3. **Model:** build a `DESeqDataSet` with design `~ condition` and run `DESeq()`.
+4. **Results:** `results(dds, alpha = 0.05)`, ordered by adjusted p-value. The comparison is the last level of `condition` against the first (alphabetical by default, here `Sepsis` vs `Control`).
+5. **Transform:** regularised log transformation (`rlog`) for visualisation.
+6. **Combine:** merge the DE results with normalised counts into one table.
+
 ```r
-dds <- DESeqDataSetFromMatrix(countData = filtered_counts, 
-                              colData = sample_info, 
+dds <- DESeqDataSetFromMatrix(countData = filtered_counts,
+                              colData = sample_info,
                               design = ~ condition)
-
-# Filter out lowly expressed genes
 keep_genes <- rowSums(counts(dds)) >= 10
 dds <- dds[keep_genes, ]
-
-# Run DESeq2 analysis
 dds <- DESeq(dds)
-```
-
-## 4. Results and Outputs
-Export normalized count data for downstream analysis:
-```r
-normalized_counts <- counts(dds, normalized = TRUE)
-write.csv(normalized_counts, "normalized_counts.csv")
-```
-
-Export Differential Expression Results
-```r
 results_dds <- results(dds, alpha = 0.05)
-significant_results <- results_dds[order(results_dds$padj), ]
-write.csv(significant_results, "DEG_results.csv")
 ```
 
-## 5. Visualization Preparation
-Transform data for visualization using regularized log transformation:
-```r
-rlog_transformed <- rlog(dds)
-write.csv(assay(rlog_transformed), file = "rlog_transformed_counts.csv", quote = FALSE, row.names = TRUE)
-```
-## 6. Combining Results for Interpretation
-Merge differential expression results with normalized counts for comprehensive analysis:
-```r
-final_data <- merge(as.data.frame(results_dds), 
-                    as.data.frame(normalized_counts), 
-                    by = "row.names", sort = FALSE)
-names(final_data)[1] <- "Gene"
-write.csv(final_data, file = "final_results.csv", quote = FALSE, row.names = FALSE)
-```
-
-## Output Summary
-The analysis generates the following files:
+## Output
 
 | File | Description |
-|----------|----------|
-| normalized_counts.csv   | Normalized counts data for further analyses   |
-| DEG_results.csv   | Sorted list of significantly differentially expressed genes   |
-| rlog_transformed_counts.csv   | Regularized log-transformed counts for visualization   |
-| final_results.csv  | Comprehensive combined results and normalized counts   |
+|---|---|
+| `normalized_counts.csv` | DESeq2 size-factor-normalised counts |
+| `DEG_results.csv` | DESeq2 results for all tested genes, sorted by adjusted p-value (filter on `padj < 0.05` for significant genes) |
+| `rlog_transformed_counts.csv` | rlog-transformed expression values for visualisation |
+| `final_results.csv` | DE results merged with normalised counts per gene |
 
-📬 Contact
-For questions, suggestions, or issues, please reach out via:
-Email: bioinfosourabh@gmail.com
+`apeglm` is installed and loaded but log-fold-change shrinkage is not applied in this script; `lfcShrink(dds, coef = 2, type = "apeglm")` can be added if shrunken fold changes are needed.
 
+## License
 
+MIT, see [LICENSE](LICENSE).
+
+## Author
+
+Sourabh Kumar · [bioinfosourabh@gmail.com](mailto:bioinfosourabh@gmail.com) · [bioinfosourabh.netlify.app](https://bioinfosourabh.netlify.app) · ORCID [0009-0009-5840-9830](https://orcid.org/0009-0009-5840-9830)
